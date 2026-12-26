@@ -110,8 +110,8 @@
  */
 #ifdef FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION
 #define XPATH_MAX_RECURSION_DEPTH 500
-#elif defined(_WIN32)
-/* Windows typically limits stack size to 1MB. */
+#elif defined(_WIN32) || defined(__wasi__)
+/* Windows typically limits stack size to 1MB, a WASI host to 512KB. */
 #define XPATH_MAX_RECURSION_DEPTH 1000
 #else
 #define XPATH_MAX_RECURSION_DEPTH 5000
