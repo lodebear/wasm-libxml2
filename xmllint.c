@@ -75,6 +75,24 @@
 
 #include "private/lint.h"
 
+#ifdef __wasi__
+/* A WASI stream can accept only a part of a large buffer in one call. */
+static ssize_t
+xmllintWrite(int fd, const void *buf, size_t size) {
+    size_t done = 0;
+
+    while (done < size) {
+        ssize_t res = write(fd, (const char *) buf + done, size - done);
+
+        if (res < 0)
+            return(-1);
+        done += res;
+    }
+    return(done);
+}
+#define write xmllintWrite
+#endif
+
 #ifndef STDIN_FILENO
   #define STDIN_FILENO 0
 #endif
