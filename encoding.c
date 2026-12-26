@@ -1214,7 +1214,44 @@ xmlFindCharEncodingHandler(const char *name) {
 #ifdef LIBXML_ICONV_ENABLED
 typedef struct {
     iconv_t cd;
+#ifdef __wasi__
+    int output;                 /* converts from UTF-8 */
+#endif
 } xmlIconvCtxt;
+
+#ifdef __wasi__
+/*
+ * iconv() of wasi-libc writes '*' for a character that the output encoding
+ * does not have, and returns the number of these characters. The caller needs
+ * an error to write a character reference instead: convert one UTF-8 character
+ * at a time and take back a '*'.
+ */
+static size_t
+xmlIconvOutput(iconv_t cd, char **in, size_t *inlen,
+               char **out, size_t *outlen) {
+    size_t ret = 0;
+
+    while ((*inlen > 0) && (ret == 0)) {
+        char *start = *out;
+        size_t size = 1, left;
+
+        while ((size < *inlen) && (((*in)[size] & 0xC0) == 0x80))
+            size++;
+        left = size;
+        ret = iconv(cd, in, &left, out, outlen);
+        *inlen -= size - left;
+        if ((ret != 0) && (ret != (size_t) -1)) {
+            *in -= size;
+            *inlen += size;
+            *outlen += *out - start;
+            *out = start;
+            errno = EILSEQ;
+            ret = -1;
+        }
+    }
+    return(ret);
+}
+#endif /* __wasi__ */
 
 /**
  * The value of `inlen` after return is the number of bytes consumed.
@@ -1244,6 +1281,12 @@ xmlIconvConvert(void *vctxt, unsigned char *out, int *outlen,
     }
     icv_inlen = *inlen;
     icv_outlen = *outlen;
+#ifdef __wasi__
+    if (ctxt->output)
+        ret = xmlIconvOutput(ctxt->cd, (void *) &icv_in, &icv_inlen,
+                             &icv_out, &icv_outlen);
+    else
+#endif
     /*
      * Some versions take const, other versions take non-const input.
      */
@@ -1389,6 +1432,9 @@ xmlCharEncIconv(const char *name, xmlCharEncFlags flags,
             goto error;
         }
         inputCtxt->cd = icv_in;
+#ifdef __wasi__
+        inputCtxt->output = 0;
+#endif
 
         inFunc = xmlIconvConvert;
     }
@@ -1412,6 +1458,9 @@ xmlCharEncIconv(const char *name, xmlCharEncFlags flags,
             goto error;
         }
         outputCtxt->cd = icv_out;
+#ifdef __wasi__
+        outputCtxt->output = 1;
+#endif
 
         outFunc = xmlIconvConvert;
     }
