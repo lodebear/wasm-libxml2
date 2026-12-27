@@ -7794,7 +7794,14 @@ xmlRelaxNGValidateCompiledCallback(xmlRegExecCtxtPtr exec ATTRIBUTE_UNUSED,
             ctxt->errNo = XML_RELAXNG_ERR_INTERNAL;
         return;
     }
+#ifdef __wasi__
+    /* This way to a nested element needs three times the stack. */
+    ctxt->depth += 2;
+#endif
     ret = xmlRelaxNGValidateDefinition(ctxt, define);
+#ifdef __wasi__
+    ctxt->depth -= 2;
+#endif
     if (ret != 0)
         ctxt->perr = ret;
 }
@@ -9601,6 +9608,17 @@ xmlRelaxNGValidateState(xmlRelaxNGValidCtxtPtr ctxt,
     } else {
         node = NULL;
     }
+#ifdef __wasi__
+    /* A WASI host stops a guest that needs more than 512KB of stack. The
+     * error code ends the validation: no other branch is tried. */
+    if ((ctxt->depth >= 800) && (ctxt->errNo != XML_RELAXNG_ERR_MEMORY)) {
+        xmlRngVErr(ctxt, node, XML_RELAXNG_ERR_MEMORY,
+                   "Recursion limit exceeded\n", NULL, NULL);
+        ctxt->errNo = XML_RELAXNG_ERR_MEMORY;
+    }
+    if (ctxt->errNo == XML_RELAXNG_ERR_MEMORY)
+        return (-1);
+#endif
     ctxt->depth++;
     switch (define->type) {
         case XML_RELAXNG_EMPTY:
@@ -10740,6 +10758,11 @@ xmlRelaxNGValidateDoc(xmlRelaxNGValidCtxt *ctxt, xmlDoc *doc)
      */
     xmlRelaxNGCleanPSVI((xmlNodePtr) doc);
 
+#ifdef __wasi__
+    /* The validation did not finish: the document can be valid. */
+    if (ctxt->errNo == XML_RELAXNG_ERR_MEMORY)
+        return (-1);
+#endif
     /*
      * TODO: build error codes
      */

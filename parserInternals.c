@@ -244,6 +244,14 @@ xmlCtxtErrIO(xmlParserCtxt *ctxt, int code, const char *uri)
     }
 
     errstr = xmlErrString(code);
+#ifdef __wasi__
+    /* The library opens a URL as a file. Do not say that a file is missing. */
+    if ((code == XML_IO_ENOENT) && (uri != NULL) &&
+        ((xmlStrncasecmp(BAD_CAST uri, BAD_CAST "http://", 7) == 0) ||
+         (xmlStrncasecmp(BAD_CAST uri, BAD_CAST "https://", 8) == 0) ||
+         (xmlStrncasecmp(BAD_CAST uri, BAD_CAST "ftp://", 6) == 0)))
+        errstr = "Network access is not supported";
+#endif
 
     if (uri == NULL) {
         msg = "%s\n";

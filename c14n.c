@@ -69,6 +69,9 @@ typedef struct _xmlC14NCtx {
 
     /* error number */
     int error;
+#ifdef __wasi__
+    int depth;
+#endif
 } xmlC14NCtx, *xmlC14NCtxPtr;
 
 static xmlC14NVisibleNsStackPtr	xmlC14NVisibleNsStackCreate	(void);
@@ -1454,9 +1457,21 @@ xmlC14NProcessElementNode(xmlC14NCtxPtr ctx, xmlNodePtr cur, int visible)
         xmlOutputBufferWriteString(ctx->buf, ">");
     }
     if (cur->children != NULL) {
+#ifdef __wasi__
+        /* A WASI host stops a guest that needs more than 512KB of stack. */
+        if (ctx->depth >= 1000) {
+            xmlGenericError(xmlGenericErrorContext,
+                            "C14N error : Recursion limit exceeded\n");
+            return (-1);
+        }
+        ctx->depth++;
+#endif
         ret = xmlC14NProcessNodeList(ctx, cur->children);
         if (ret < 0)
             return (-1);
+#ifdef __wasi__
+        ctx->depth--;
+#endif
     }
     if (visible) {
         xmlOutputBufferWriteString(ctx->buf, "</");
